@@ -1,0 +1,38 @@
+[workspace]
+members = ["."]
+resolver = "3"
+
+[package]
+name = "daedalus-optim"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+authors = ["Ryan Clanton <ryanclanton@outlook.com>"]
+description = "Atlas nonlinear optimization, line searches, and convergence contracts"
+repository = "https://github.com/ryancinsight/daedalus"
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+keywords = ["optimization", "lbfgs", "numerical", "simulation"]
+categories = ["science", "algorithms"]
+include = ["/src/**", "/README.md", "/CHANGELOG.md", "/LICENSE-MIT", "/LICENSE-APACHE", "/docs/adr/**"]
+publish = true
+
+[lib]
+name = "daedalus"
+
+[dependencies]
+eunomia = { version = "0.13.17", default-features = false, features = ["std"] }
+thiserror = "2.0"
+
+[lints.rust]
+missing_docs = "deny"
+unsafe_code = "forbid"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

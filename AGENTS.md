@@ -1,0 +1,3 @@
+# Daedalus engineering contract
+
+Read README.md and docs/adr/0001-founding-contract.md before changing ownership or APIs. Daedalus owns objective-driven optimization, not dense linear algebra, residual-driven equation solving, autodiff, or neural-network training rules. Keep the existing public Armijo and Wolfe contracts until a separately reviewed migration; prefer one reusable implementation where numerical semantics and storage contracts permit. Test against analytic independent references, preserve scalar precision and allocation contracts, and run locked workspace tests, formatting, Clippy, and documentation checks.
