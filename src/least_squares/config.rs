@@ -94,7 +94,8 @@ pub enum ActiveBound {
     Upper,
 }
 
-/// Per-parameter box bounds for the bounded solver entry point.
+/// Per-parameter box bounds for
+/// [`levenberg_marquardt_bounded`](super::levenberg_marquardt_bounded).
 ///
 /// Entry `i` of the lower and upper vectors fences parameter `i` to
 /// `lower[i] ≤ p[i] ≤ upper[i]`. An infinite entry is an open side: a
@@ -105,7 +106,7 @@ pub enum ActiveBound {
 ///
 /// Validation is the solver's, at entry: a length that disagrees with the
 /// problem, a lower entry above its upper entry, or a NaN entry is refused
-/// with a solver `InvalidBounds` error. NaN in particular fences
+/// with [`super::SolverError::InvalidBounds`]. NaN in particular fences
 /// nothing — every comparison against it is false — so it is an error, not
 /// an open side.
 #[derive(Clone, Debug)]

@@ -211,7 +211,7 @@ where
 /// projected-gradient termination, clamped trials, active-set pinning)
 /// live entirely in the [`Constraint`] policy.
 #[allow(clippy::too_many_lines)]
-fn solve<T, P, D, C>(
+pub(super) fn solve<T, P, D, C>(
     problem: &P,
     initial_parameters: &[T],
     config: &LevenbergMarquardtConfig<T>,
