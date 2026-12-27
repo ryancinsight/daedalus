@@ -7,9 +7,10 @@
 //! hides, and progress is decided by re-evaluating the model at trial
 //! points.
 //!
-//! This module owns that shape: define a [`LeastSquaresProblem`], configure
-//! it with [`LevenbergMarquardtConfig`], and fence it with
-//! [`ParameterBounds`] where the parameters carry a box.
+//! This module owns that shape: define a [`LeastSquaresProblem`] and solve
+//! it with [`levenberg_marquardt`], configured by
+//! [`LevenbergMarquardtConfig`] and fenced by [`ParameterBounds`] where the
+//! parameters carry a box.
 //!
 //! The family migrated from `coeus-optim` (Daedalus #2): nothing in it
 //! touches an autodiff tape, graph, or parameter inventory — it is an
@@ -18,9 +19,14 @@
 //! Coeus adapter, coeus #789).
 
 mod config;
+mod damped;
 mod problem;
+mod solver;
 
 pub use config::{
     ActiveBound, LeastSquaresReport, LevenbergMarquardtConfig, ParameterBounds, Termination,
 };
 pub use problem::{LeastSquaresProblem, ProblemError};
+pub use solver::{
+    DampingPolicy, LeastSquaresScalar, MarquardtScaling, SolverError, levenberg_marquardt,
+};
