@@ -82,6 +82,7 @@ name = "daedalus-optim"
 version = "0.1.0"
 dependencies = [
  "eunomia",
+ "leto",
  "leto-ops",
  "thiserror",
 ]
