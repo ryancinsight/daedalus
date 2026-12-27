@@ -33,7 +33,7 @@ pub enum Termination {
 
 impl Termination {
     /// Whether a derived convergence criterion was met. This does not imply
-    /// parameter identifiability; see the module's Jacobian diagnostic.
+    /// parameter identifiability; see [`super::diagnose_jacobian`].
     ///
     /// `false` only for [`Self::IterationLimit`], where the solver ran out of
     /// budget rather than converging.
