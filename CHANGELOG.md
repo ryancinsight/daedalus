@@ -16,5 +16,12 @@
   `AbsoluteCurvature::legacy()` retains the founding `1e-12` cutoff for
   regression comparison. Pair shape errors are now checked `HistoryError`s
   in every build profile instead of a debug-only assertion.
+- Slice 2: migrate the Levenberg-Marquardt family from `coeus-optim`
+  (`daedalus::least_squares`, Daedalus #2): the `LeastSquaresProblem`
+  contract, the Marquardt-scaled damped Gauss-Newton core, the bounded
+  variant as a `Bounded` constraint policy over the same core (absorbing
+  `levenberg_marquardt_bounded`), the batched driver, and the
+  identifiability diagnostics. Damping is a policy type
+  (`MarquardtScaling`); consumers re-point by changing an import.
 - Record the crates.io package identity (`daedalus-optim`, library name
   `daedalus`) in ADR 0002, and carry the founding backlog in `backlog.md`.
