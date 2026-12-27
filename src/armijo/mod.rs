@@ -20,6 +20,7 @@
 
 mod solver;
 
+pub use crate::history::HistoryError;
 pub use solver::{LbfgsConfig, LbfgsMemory, LbfgsResult, minimize};
 
 #[cfg(test)]

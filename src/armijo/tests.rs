@@ -1,5 +1,10 @@
-use super::solver::dot;
 use super::{LbfgsConfig, LbfgsMemory, minimize};
+
+/// Plain dot product for the reference implementation below (the driver's
+/// own kernels are the substrate's, in the shared history core).
+fn dot(a: &[f64], b: &[f64]) -> f64 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
 
 /// f(x) = ½ xᵀA x − bᵀx with SPD A → minimiser x* = A⁻¹b.
 #[test]
@@ -75,9 +80,12 @@ fn ring_evicts_oldest_at_capacity() {
     let mut mem = LbfgsMemory::new(3);
     for k in 1..=7u32 {
         let s = vec![f64::from(k), 0.0];
-        // any `y` with sᵀy > 1e-12; here `y = s` for simplicity.
+        // any `y` with positive relative curvature; here `y = s`.
         let y = s.clone();
-        assert!(mem.push(s, y), "pair {k} should be accepted (curvature ok)");
+        assert!(
+            mem.push(s, y).expect("shape-consistent pair"),
+            "pair {k} should be accepted (curvature ok)"
+        );
     }
     assert_eq!(mem.len(), 3, "ring should saturate at capacity 3");
 }
@@ -158,7 +166,10 @@ fn direction_preserves_two_loop_after_wrap() {
     assert_eq!(s_ref.len(), 2);
     // Push pairs into the ring; let it wrap.
     for (s, y) in &pushed {
-        assert!(mem.push(s.clone(), y.clone()));
+        assert!(
+            mem.push(s.clone(), y.clone())
+                .expect("shape-consistent pair")
+        );
     }
     assert_eq!(mem.len(), 2, "ring should saturate at capacity 2");
     let g = vec![0.3, -0.7];

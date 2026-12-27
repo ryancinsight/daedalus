@@ -1,26 +1,36 @@
 //! Dense vector primitives specific to the L-BFGS solver.
 //!
-//! The primitives every objective-driven solver shares live in
-//! `crate::dense` and are re-exported here; this leaf adds the in-place
-//! updates, the solver's finiteness guards, and the report constructor, so
-//! the solver and the line search share exactly one implementation of each.
+//! The slice kernels every objective-driven solver shares live in the
+//! leto substrate (`leto_ops::Scalar` / `leto_ops::RealScalar`); the
+//! shared ones are bound here under the solver's local names, and this
+//! leaf adds the scaled-norm helper, the solver's finiteness guards, and
+//! the report constructor, so the solver and the line search share
+//! exactly one implementation of each.
 
-use eunomia::{FloatElement, NumericElement};
+use eunomia::NumericElement;
+use leto_ops::RealScalar;
 
 use super::config::{LbfgsReport, LbfgsTermination};
 use super::solver::LbfgsError;
-pub(crate) use crate::dense::{axpy, dot, euclidean_norm, infinity_norm, is_finite};
 
-pub(crate) fn negate_in_place<T: NumericElement>(values: &mut [T]) {
-    for value in values.iter_mut() {
-        *value = T::ZERO - *value;
-    }
+/// Dot product, via the substrate kernel.
+pub(crate) fn dot<T: RealScalar>(left: &[T], right: &[T]) -> T {
+    T::dot_slice(left, right)
 }
 
-pub(crate) fn scale_in_place<T: NumericElement>(values: &mut [T], scale: T) {
-    for value in values.iter_mut() {
-        *value *= scale;
-    }
+/// Euclidean norm, via the substrate dot kernel.
+pub(crate) fn euclidean_norm<T: RealScalar>(values: &[T]) -> T {
+    T::dot_slice(values, values).sqrt()
+}
+
+/// Infinity norm, via the substrate `abs_max_slice` reduction.
+pub(crate) fn infinity_norm<T: RealScalar>(values: &[T]) -> T {
+    T::abs_max_slice(values)
+}
+
+/// The scalar's finiteness predicate at its working precision.
+pub(crate) fn is_finite<T: NumericElement>(value: T) -> bool {
+    value.is_finite()
 }
 
 pub(crate) fn euclidean_norm_of_scaled<T: NumericElement>(direction: &[T], step_length: T) -> T {
@@ -33,7 +43,7 @@ pub(crate) fn euclidean_norm_of_scaled<T: NumericElement>(direction: &[T], step_
         .sqrt()
 }
 
-pub(crate) fn check_finite<T: NumericElement + FloatElement>(
+pub(crate) fn check_finite<T: NumericElement>(
     values: &[T],
     evaluation: &'static str,
     iteration: usize,
@@ -48,7 +58,7 @@ pub(crate) fn check_finite<T: NumericElement + FloatElement>(
     }
 }
 
-pub(crate) fn check_finite_value<T: NumericElement + FloatElement>(
+pub(crate) fn check_finite_value<T: NumericElement>(
     value: T,
     evaluation: &'static str,
     iteration: usize,
