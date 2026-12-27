@@ -1,0 +1,24 @@
+# Atlas ADR 0055: keep runtime numeric and scheduling substrate first-party.
+[graph]
+exclude-dev = true
+
+[advisories]
+version = 2
+
+[licenses]
+version = 2
+allow = ["MIT", "Apache-2.0", "Unicode-3.0"]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+deny = [
+    { name = "nalgebra" },
+    { name = "ndarray" },
+    { name = "rayon" },
+    { name = "num-traits" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

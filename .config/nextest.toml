@@ -1,0 +1,10 @@
+# Atlas native test budget: these analytic tests complete in milliseconds.
+# A slow test is a defect to investigate, not a reason to expand the budget.
+[profile.default]
+slow-timeout = { period = "30s", terminate-after = 2 }
+retries = 0
+
+[profile.ci]
+slow-timeout = { period = "30s", terminate-after = 2 }
+retries = 0
+fail-fast = false

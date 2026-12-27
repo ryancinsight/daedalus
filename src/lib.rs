@@ -1,3 +1,5 @@
+#![deny(missing_docs)]
+
 //! Nonlinear objective-driven optimization for the Atlas simulation stack.
 //!
 //! The Armijo API supports caller-driven curvature history; the Wolfe API
