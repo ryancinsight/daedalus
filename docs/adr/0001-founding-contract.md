@@ -1,6 +1,9 @@
 # ADR 0001: Founding optimization contract
 
-Status: accepted for the initial Daedalus implementation; Atlas-wide ownership change awaits the separate Atlas ADR.
+- Status: Accepted
+- Date: 2026-12-27
+
+This decision governs the initial Daedalus implementation; Atlas-wide ownership change awaits the separate Atlas ADR.
 
 ## Decision
 
