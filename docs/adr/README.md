@@ -10,3 +10,4 @@
 | ADR | Title | Status |
 | --- | ----- | ------ |
 | [0001](0001-founding-contract.md) | Founding optimization contract | Accepted |
+| [0002](0002-crates-io-package-identity.md) | crates.io package identity | Accepted |
