@@ -22,6 +22,7 @@ name = "daedalus"
 
 [dependencies]
 eunomia = { version = "0.13.17", default-features = false, features = ["std"] }
+leto = { version = "0.56.1", default-features = false, features = ["std"] }
 leto-ops = { version = "0.60.0", default-features = false, features = ["std"] }
 thiserror = "2.0"
 

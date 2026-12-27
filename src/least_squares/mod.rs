@@ -1,0 +1,26 @@
+//! Nonlinear least-squares fitting.
+//!
+//! The objective contracts elsewhere in this crate evaluate a scalar cost
+//! at trial points. Fitting a model to measurements is a different shape:
+//! the residual vector is the primitive, its Jacobian exposes the
+//! Gauss-Newton curvature approximation `JᵀJ ≈ H` that a bare gradient
+//! hides, and progress is decided by re-evaluating the model at trial
+//! points.
+//!
+//! This module owns that shape: define a [`LeastSquaresProblem`], configure
+//! it with [`LevenbergMarquardtConfig`], and fence it with
+//! [`ParameterBounds`] where the parameters carry a box.
+//!
+//! The family migrated from `coeus-optim` (Daedalus #2): nothing in it
+//! touches an autodiff tape, graph, or parameter inventory — it is an
+//! objective-driven core, and its home is here. Coeus keeps only the
+//! autodiff coupling *over* this core (an autograd-supplied Jacobian is a
+//! Coeus adapter, coeus #789).
+
+mod config;
+mod problem;
+
+pub use config::{
+    ActiveBound, LeastSquaresReport, LevenbergMarquardtConfig, ParameterBounds, Termination,
+};
+pub use problem::{LeastSquaresProblem, ProblemError};
