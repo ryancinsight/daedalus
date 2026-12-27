@@ -2,7 +2,7 @@
 
 use eunomia::{FloatElement, NumericElement};
 
-use crate::dense::machine_epsilon;
+use crate::scalar::machine_epsilon;
 
 /// Why the solver stopped.
 ///

@@ -8,6 +8,7 @@
 pub mod armijo;
 mod dense;
 pub mod objective;
+mod scalar;
 pub mod wolfe;
 
 pub use objective::{Objective, ObjectiveError, ObjectiveScalar, SmoothObjective};
