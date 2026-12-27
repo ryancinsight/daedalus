@@ -28,6 +28,9 @@ mod diagnostics;
 mod problem;
 mod solver;
 
+#[cfg(test)]
+mod tests;
+
 pub use batch::{BatchedLeastSquaresProblem, BatchedSolverError, batched_levenberg_marquardt};
 pub use bounded::levenberg_marquardt_bounded;
 pub use config::{
