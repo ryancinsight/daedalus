@@ -489,6 +489,17 @@ where
     /// Panics if `gradient` and `direction` differ in length, or if the
     /// gradient length differs from the recorded history dimension.
     pub fn direction(&self, gradient: &[T], direction: &mut [T]) {
+        let mut alphas = vec![T::ZERO; self.len];
+        self.direction_in(gradient, direction, &mut alphas);
+    }
+
+    /// As [`Self::direction`], with reusable two-loop coefficients.
+    ///
+    /// # Panics
+    /// Same dimension contract as [`Self::direction`]. Scratch needs at least
+    /// [`Self::len`] elements, so capacity elements suffice across updates.
+    pub fn direction_in(&self, gradient: &[T], direction: &mut [T], scratch: &mut [T]) {
+        let alphas = &mut scratch[..self.len];
         assert_eq!(
             gradient.len(),
             direction.len(),
@@ -511,7 +522,6 @@ where
             gradient.len()
         );
         let capacity = self.storage.capacity();
-        let mut alphas = vec![T::ZERO; self.len];
         // First pass, newest → oldest: `position` counts from the oldest
         // pair, so the pass runs the position range in reverse.
         for position in (0..self.len).rev() {

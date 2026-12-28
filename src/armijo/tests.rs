@@ -90,13 +90,14 @@ fn minimize_with_the_legacy_absolute_cutoff_stalls_on_the_cond_1e4_quadratic() {
         config,
         AbsoluteCurvature::legacy(),
     );
+    // libm powf and reduction order shift the plateau across hosts.
     assert!(
         !res.converged,
         "the absolute cutoff must not reach gtol on this problem"
     );
     assert!(
-        problem.gradient_inf_norm(&res.x) > 4e-6,
-        "the stall leaves ‖g‖∞ at the #494 plateau ≈ 4e-6, ended at {}",
+        problem.gradient_inf_norm(&res.x) > 100.0 * config.gtol,
+        "the #494 plateau must remain over two orders above tolerance, ended at {}",
         problem.gradient_inf_norm(&res.x)
     );
 }
@@ -110,7 +111,7 @@ fn lbfgs_minimises_spd_quadratic() {
     let f = |x: &[f64]| {
         let ax0 = a[0][0] * x[0] + a[0][1] * x[1];
         let ax1 = a[1][0] * x[0] + a[1][1] * x[1];
-        0.5 * (x[0] * ax0 + x[1] * ax1) - (b[0] * x[0] + b[1] * x[1])
+        f64::midpoint(x[0] * ax0, x[1] * ax1) - (b[0] * x[0] + b[1] * x[1])
     };
     let grad = |x: &[f64]| {
         vec![

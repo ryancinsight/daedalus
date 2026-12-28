@@ -1,8 +1,9 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0
 
 - Found the Atlas nonlinear optimization library.
+- Expose bounded Armijo and strong-Wolfe search for joint value and gradient closures. Reuse solver scratch and report the accepted point on exhaustion.
 - Port the existing Armijo and strong-Wolfe L-BFGS APIs and their test suites.
 - Slice 1: re-base all slice arithmetic on the leto substrate's scalar
   contract (`leto-ops` 0.60, `RealScalar`); `ObjectiveScalar` is now a

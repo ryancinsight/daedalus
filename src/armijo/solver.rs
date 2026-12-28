@@ -184,9 +184,13 @@ where
         };
     }
 
+    let mut x_new = vec![0.; dimension];
+    let mut dir = vec![0.; dimension];
+    let mut coefficients = vec![0.; mem.history.capacity().min(config.max_iters)];
     for it in 1..=config.max_iters {
         // ---- two-loop recursion: direction d = -H·g (shared history core) ----
-        let dir = mem.direction(&gradient);
+        mem.history
+            .direction_in(&gradient, &mut dir, &mut coefficients);
 
         // ---- Armijo backtracking line search ----
         let gd = f64::dot_slice(&gradient, &dir); // directional derivative (< 0 for a descent dir)
@@ -196,7 +200,6 @@ where
         } else {
             1.0
         };
-        let mut x_new = x.clone();
         let mut fx_new = fx;
         let mut accepted = false;
         for _ in 0..config.max_line_search {
@@ -223,14 +226,15 @@ where
         let g_new = grad(&x_new);
 
         // ---- store correction pair (curvature condition enforced inside) ----
-        let parameter_step: Vec<f64> = (0..dimension).map(|j| x_new[j] - x[j]).collect();
-        let gradient_step: Vec<f64> = (0..dimension).map(|j| g_new[j] - gradient[j]).collect();
-        // The pair is built from this driver's own iterates, so its shape
-        // matches the recorded dimension by construction; the checked
-        // error cannot fire here.
-        let _ = mem.push(parameter_step, gradient_step);
-
-        x = x_new;
+        // Recycle the direction and outgoing gradient for the correction.
+        for j in 0..dimension {
+            dir[j] = x_new[j] - x[j];
+            gradient[j] = g_new[j] - gradient[j];
+        }
+        mem.history
+            .push(&dir, &gradient)
+            .expect("matching iterate dimensions");
+        std::mem::swap(&mut x, &mut x_new);
         fx = fx_new;
         gradient = g_new;
 
