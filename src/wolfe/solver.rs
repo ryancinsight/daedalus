@@ -98,18 +98,9 @@ pub(super) fn solve<T: ObjectiveScalar, P: SmoothObjective<T>>(
             actual: initial_parameters.len(),
         });
     }
-    // A pair from the final step can never contribute to another direction.
-    let history_size = if options.is_some() {
-        config
-            .history_size
-            .min(config.max_iterations.saturating_sub(1))
-    } else {
-        config.history_size.max(1)
-    };
-
-    let mut parameters = initial_parameters.to_vec();
+    let parameters = initial_parameters.to_vec();
     let mut gradient = vec![T::ZERO; parameter_count];
-    let mut cost = problem.value_and_gradient(&parameters, &mut gradient)?;
+    let cost = problem.value_and_gradient(&parameters, &mut gradient)?;
     check_finite_value(cost, "objective", 0)?;
     check_finite(&gradient, "gradient", 0)?;
 
@@ -122,6 +113,27 @@ pub(super) fn solve<T: ObjectiveScalar, P: SmoothObjective<T>>(
             LbfgsTermination::IterationLimit,
         )));
     }
+
+    iterate(problem, config, options, parameters, gradient, cost)
+}
+
+fn iterate<T: ObjectiveScalar, P: SmoothObjective<T>>(
+    problem: &P,
+    config: &LbfgsConfig<T>,
+    options: Option<&SearchOptions<T>>,
+    mut parameters: Vec<T>,
+    mut gradient: Vec<T>,
+    mut cost: T,
+) -> Result<Outcome<T>, LbfgsError> {
+    let parameter_count = parameters.len();
+    // A pair from the final step can never contribute to another direction.
+    let history_size = if options.is_some() {
+        config
+            .history_size
+            .min(config.max_iterations.saturating_sub(1))
+    } else {
+        config.history_size.max(1)
+    };
 
     // The shared history core, with this shell's eager workspace contract:
     // the ring storage is allocated for the problem dimension up front,
