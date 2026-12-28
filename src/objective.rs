@@ -18,15 +18,18 @@
 //! A smooth objective is an objective, so a future derivative-free method also
 //! accepts a smooth problem, and calls only its cheaper value path.
 
-use eunomia::{FloatElement, NumericElement};
+use eunomia::NumericElement;
+use leto_ops::RealScalar;
 
 /// Real scalars the objective-driven solvers operate on.
 ///
-/// The arithmetic uses Eunomia's shared scalar contract — dense vector operations on
-/// host slices — so any scalar with float conversions qualifies.
-pub trait ObjectiveScalar: NumericElement + FloatElement {}
+/// The bound is the leto substrate's scalar contract: `leto_ops::RealScalar`
+/// carries the slice kernels (`dot_slice`, `axpy_slice`, `scale_slice`,
+/// the norm reductions) every driver in this crate runs on, over Eunomia's
+/// numeric-element vocabulary.
+pub trait ObjectiveScalar: RealScalar {}
 
-impl<T: NumericElement + FloatElement> ObjectiveScalar for T {}
+impl<T: RealScalar> ObjectiveScalar for T {}
 
 /// Failure modes a problem definition can report to the solver.
 #[derive(Debug, thiserror::Error)]

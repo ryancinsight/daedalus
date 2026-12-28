@@ -265,7 +265,7 @@ fn armijo_backtrack<T: ObjectiveScalar, P: SmoothObjective<T>>(
 }
 
 /// `trial = parameters + step_length * direction`.
-fn copy_trial<T: NumericElement>(
+pub(super) fn copy_trial<T: NumericElement>(
     parameters: &[T],
     direction: &[T],
     step_length: T,

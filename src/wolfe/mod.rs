@@ -10,6 +10,7 @@
 //! This module owns that shape. Define a
 //! [`SmoothObjective`](crate::SmoothObjective) and solve it with [`lbfgs`].
 
+mod bounded;
 mod config;
 mod search;
 mod solver;
@@ -20,3 +21,5 @@ mod tests;
 
 pub use config::{LbfgsConfig, LbfgsReport, LbfgsTermination};
 pub use solver::{LbfgsError, lbfgs};
+
+pub use bounded::{Outcome, Search, SearchOptions, minimize};

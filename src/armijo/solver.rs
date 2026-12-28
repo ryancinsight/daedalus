@@ -1,3 +1,7 @@
+use leto_ops::{RealScalar, Scalar};
+
+use crate::history::{CurvaturePolicy, DynHistory, History, RelativeCurvature};
+
 /// L-BFGS configuration.
 #[derive(Debug, Clone, Copy)]
 pub struct LbfgsConfig {
@@ -38,245 +42,100 @@ pub struct LbfgsResult {
     pub converged: bool,
 }
 
-#[inline]
-pub(super) fn dot(a: &[f64], b: &[f64]) -> f64 {
-    a.iter().zip(b).map(|(x, y)| x * y).sum()
-}
-
-#[inline]
-fn inf_norm(a: &[f64]) -> f64 {
-    a.iter().fold(0.0_f64, |m, &x| m.max(x.abs()))
-}
-
 /// Limited-memory inverse-Hessian state: the last `m` correction pairs
 /// `(sₖ, yₖ)` with `sₖ = xₖ₊₁ − xₖ`, `yₖ = ∇f(xₖ₊₁) − ∇f(xₖ)`.
 ///
-/// This is the shared Nocedal two-loop recursion for the f64 Armijo API.
-/// Both its in-process [`minimize`] driver and externally-driven
-/// optimisation loops (e.g. adjoint-state full-waveform inversion, where each
-/// objective/gradient evaluation is an expensive PDE solve owned by the caller)
-/// share it: the caller computes `(f, ∇f)`, asks for a search [`direction`],
-/// runs its own line search, then records the resulting pair via [`push`].
+/// This is the externally driven face of the shared history core
+/// ([`crate::history::History`]): both its in-process [`minimize`] driver
+/// and externally-driven optimisation loops (e.g. adjoint-state
+/// full-waveform inversion, where each objective/gradient evaluation is
+/// an expensive PDE solve owned by the caller) share it: the caller
+/// computes `(f, ∇f)`, asks for a search [`direction`], runs its own line
+/// search, then records the resulting pair via [`push`].
 ///
-/// # Storage layout
-///
-/// Correction pairs are kept in two flat ring buffers (`s_buf`, `y_buf`) of
-/// capacity `memory * n` plus a parallel scalar ring `rho_buf` of capacity
-/// `memory`, addressed by a single `head` index modulo `memory`. This is the
-/// CSR-shaped form of the textbook sliding window: it removes the per-row
-/// allocation of `Vec<Vec<f64>>` and the O(m) `Vec::remove(0)` eviction of the
-/// naive FIFO, replacing both with a single in-place overwrite at the ring
-/// head. Two-loop traversal reads the ring in reverse insertion order, which
-/// is the order the recursion requires anyway.
+/// The acceptance policy is a type parameter, fixed at construction:
+/// [`RelativeCurvature`] by default — the scale-invariant guard
+/// `sᵀy > ε·‖s‖·‖y‖`. The founding port's absolute cutoff
+/// (`sᵀy > 1e-12`) starved the history near a minimum and stalled this
+/// driver (leto #494); it remains available as
+/// [`AbsoluteCurvature::legacy`](crate::history::AbsoluteCurvature::legacy)
+/// for bit-compatibility, via [`LbfgsMemory::with_policy`].
 ///
 /// [`direction`]: LbfgsMemory::direction
 /// [`push`]: LbfgsMemory::push
 #[derive(Debug, Clone)]
-pub struct LbfgsMemory {
-    /// Maximum number of correction pairs (`m`).
-    memory: usize,
-    /// Problem dimension `n` for stored pairs; recorded on the first [`push`]
-    /// and enforced to match on subsequent pushes. `None` until the first pair.
-    dim: Option<usize>,
-    /// Flat ring buffer for `s` correction vectors, capacity `memory * n`.
-    s_buf: Vec<f64>,
-    /// Flat ring buffer for `y` correction vectors, capacity `memory * n`.
-    y_buf: Vec<f64>,
-    /// Parallel scalar ring buffer for the `rho = 1/(sᵀy)` history,
-    /// capacity `memory`.
-    rho_buf: Vec<f64>,
-    /// Index of the next write slot in `[0, memory)`; oldest pair lives at
-    /// `head` when the ring is full.
-    head: usize,
-    /// Number of populated pairs in `[0, memory]`; once it reaches `memory`,
-    /// every [`push`] evicts the oldest by overwriting `head`.
-    len: usize,
+pub struct LbfgsMemory<C: CurvaturePolicy<f64> = RelativeCurvature> {
+    history: History<f64, DynHistory<f64>, C>,
 }
 
-impl LbfgsMemory {
-    /// Create an empty memory keeping at most `memory` correction pairs.
+impl LbfgsMemory<RelativeCurvature> {
+    /// Create an empty memory keeping at most `memory` correction pairs,
+    /// accepting pairs by the relative curvature guard.
     #[must_use]
     pub fn new(memory: usize) -> Self {
+        Self::with_policy(memory, RelativeCurvature)
+    }
+}
+
+impl<C: CurvaturePolicy<f64>> LbfgsMemory<C> {
+    /// Create an empty memory keeping at most `memory` correction pairs,
+    /// accepting pairs by `policy`.
+    #[must_use]
+    pub fn with_policy(memory: usize, policy: C) -> Self {
         Self {
-            memory: memory.max(1),
-            dim: None,
-            s_buf: Vec::new(),
-            y_buf: Vec::new(),
-            rho_buf: Vec::new(),
-            head: 0,
-            len: 0,
+            history: History::new(DynHistory::new(memory), policy),
         }
     }
 
     /// Number of stored correction pairs.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.len
+        self.history.len()
     }
 
     /// Whether no correction pairs are stored yet (first iteration).
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.len == 0
+        self.history.is_empty()
     }
 
-    /// Slice into the flat ring buffer for the `s` vector at logical
-    /// insertion-pair index `i` (`0` == newest, `len - 1` == oldest).
+    /// Descent direction `d = −H·g` from the two-loop recursion, where `H`
+    /// is the implicit limited-memory inverse-Hessian approximation. With
+    /// no stored pairs this reduces to steepest descent `d = −g`.
     ///
-    /// Insertion order walks the ring backward from `head`, so the vector that
-    /// was pushed most recently lives one slot *behind* `head` (modulo
-    /// `memory`), and the oldest surviving pair lives *at* `head` when the ring
-    /// is full.
-    #[inline]
-    fn pair_slot(&self, i: usize) -> usize {
-        // `i = 0` is newest: one step behind the write `head`.
-        // `i = len - 1` is oldest: at `head` when the ring is full, or at the
-        // first slot when the ring has not yet wrapped.
-        debug_assert!(i < self.len, "pair index {i} out of range len={}", self.len);
-        (self.head + self.memory - 1 - i) % self.memory
-    }
-
-    /// `n`-element `&[f64]` view of the `s` vector at logical insertion-pair
-    /// index `i` (`0` == newest).
-    #[inline]
-    fn s_row(&self, i: usize) -> &[f64] {
-        let n = self.dim.expect("direction() called before any push()");
-        let slot = self.pair_slot(i);
-        &self.s_buf[slot * n..(slot + 1) * n]
-    }
-
-    /// `n`-element `&[f64]` view of the `y` vector at logical insertion-pair
-    /// index `i` (`0` == newest).
-    #[inline]
-    fn y_row(&self, i: usize) -> &[f64] {
-        let n = self.dim.expect("direction() called before any push()");
-        let slot = self.pair_slot(i);
-        &self.y_buf[slot * n..(slot + 1) * n]
-    }
-
-    /// Descent direction `d = −H·g` from the two-loop recursion, where `H` is
-    /// the implicit limited-memory inverse-Hessian approximation. With no stored
-    /// pairs this reduces to steepest descent `d = −g`.
-    ///
-    /// The initial Hessian scaling `γ = (sₖᵀyₖ)/(yₖᵀyₖ)` uses the newest pair
-    /// (Nocedal & Wright, Alg. 7.4).
+    /// The initial Hessian scaling `γ = (sₖᵀyₖ)/(yₖᵀyₖ)` uses the newest
+    /// pair (Nocedal & Wright, Alg. 7.4).
     ///
     /// # Panics
     /// Panics if the gradient dimension differs from the recorded history.
     #[must_use]
     pub fn direction(&self, gradient: &[f64]) -> Vec<f64> {
-        let pair_count = self.len;
-        if pair_count == 0 {
-            return gradient.iter().map(|&gi| -gi).collect();
-        }
-        let dimension = self
-            .dim
-            .expect("invariant: len > 0 implies dim was recorded on first push");
-        // The caller may pass a gradient whose length differs from `n` after a
-        // hot-restart against a re-dimensioned problem; that is a contract
-        // violation (the recorded `s/y` history is meaningless for a different
-        // `n`), so reject it with the same shape contract as a fresh memory.
-        assert_eq! {
-            gradient.len(),
-            dimension,
-            "LbfgsMemory::direction: gradient length {} != stored dim {dimension}",
-            gradient.len()
-        };
-        let mut q = gradient.to_vec();
-        let mut alpha = vec![0.0_f64; pair_count];
-        // Two-loop recursion (Nocedal & Wright, Alg. 7.5). The ring's logical
-        // index `i` runs newest (`i = 0`, one step behind `head`) to oldest
-        // (`i = k - 1`, at `head` when full). The first pass walks
-        // newest→oldest computing α; the second pass walks oldest→newest
-        // accumulating the search direction — mirror the textbook index order
-        // by reversing the loop range, not the ring indexing.
-        //
-        // "i" indexes the logical ring position (`s_row`/`y_row`/`pair_slot` all
-        // resolve the slot from it) and `alpha` in lockstep; enumerate over
-        // `alpha` would lose the logical-index contract, so each loop is a
-        // genuine range loop, not an `iter().enumerate()` candidate.
-        #[expect(
-            clippy::needless_range_loop,
-            reason = "i is the logical ring index for s_row/y_row/pair_slot, not just alpha position"
-        )]
-        for i in 0..pair_count {
-            let s_i = self.s_row(i);
-            let y_i = self.y_row(i);
-            let rho_i = self.rho_buf[self.pair_slot(i)];
-            let coefficient = rho_i * dot(s_i, &q);
-            alpha[i] = coefficient;
-            q.iter_mut()
-                .zip(y_i.iter())
-                .for_each(|(qj, &yj)| *qj -= coefficient * yj);
-        }
-        // γ uses the newest pair, which is logical index 0 (one step behind head).
-        let s_newest = self.s_row(0);
-        let y_newest = self.y_row(0);
-        let sy = dot(s_newest, y_newest);
-        let yy = dot(y_newest, y_newest);
-        let gamma = if yy > 0.0 { sy / yy } else { 1.0 };
-        let mut r: Vec<f64> = q.iter().map(|&qi| gamma * qi).collect();
-        // Walk oldest (i = k-1) → newest (i = 0) by reversing the range.
-        for i in (0..pair_count).rev() {
-            let s_i = self.s_row(i);
-            let y_i = self.y_row(i);
-            let rho_i = self.rho_buf[self.pair_slot(i)];
-            let beta = rho_i * dot(y_i, &r);
-            let coef = alpha[i] - beta;
-            r.iter_mut()
-                .zip(s_i.iter())
-                .for_each(|(rj, &sj)| *rj += coef * sj);
-        }
-        r.iter().map(|&ri| -ri).collect()
+        let mut direction = vec![0.0_f64; gradient.len()];
+        self.history.direction(gradient, &mut direction);
+        direction
     }
 
-    /// Record a correction pair, evicting the oldest when full. The pair is
-    /// stored only if the curvature condition `sᵀy > 1e-12` holds (skipping
-    /// preserves positive-definiteness of the implicit inverse-Hessian); returns
-    /// whether it was stored.
+    /// Record a correction pair, evicting the oldest when full. The pair
+    /// is stored only if the acceptance policy admits it (skipping
+    /// preserves positive-definiteness of the implicit inverse-Hessian);
+    /// returns whether it was stored.
     ///
-    /// The pair overwrites the slot at the current ring `head` in place — no
-    /// `Vec::remove(0)` and no per-vector realloc — and then advances `head`
-    /// modulo `memory`, so a full ring evicts by overwriting rather than by
-    /// shifting. Both vectors must share the same length; the dimension is
-    /// recorded on the first accepted push and enforced on every later one.
+    /// Both vectors must share the same length; the dimension is recorded
+    /// on the first accepted push and enforced on every later one.
+    ///
+    /// # Errors
+    ///
+    /// [`HistoryError`](crate::history::HistoryError) if the pair's
+    /// vectors differ in length or disagree with the recorded dimension
+    /// — checked in every build profile (the founding port's
+    /// `debug_assert` let a release build write at an inconsistent
+    /// stride).
     #[expect(
         clippy::needless_pass_by_value,
         reason = "preserve the public owned correction-pair API"
     )]
-    pub fn push(&mut self, s: Vec<f64>, y: Vec<f64>) -> bool {
-        let n = s.len();
-        if n == 0 || n != y.len() {
-            return false;
-        }
-        let sy = dot(&s, &y);
-        if sy <= 1e-12 {
-            return false;
-        }
-        match self.dim {
-            None => {
-                // First accepted pair: allocate the ring buffers at full capacity.
-                self.dim = Some(n);
-                self.s_buf = vec![0.0_f64; self.memory * n];
-                self.y_buf = vec![0.0_f64; self.memory * n];
-                self.rho_buf = vec![0.0_f64; self.memory];
-            }
-            Some(recorded) => {
-                debug_assert_eq!(
-                    recorded, n,
-                    "LbfgsMemory::push: pair length {n} != stored dim {recorded}"
-                );
-            }
-        }
-        let slot = self.head;
-        self.s_buf[slot * n..(slot + 1) * n].copy_from_slice(&s);
-        self.y_buf[slot * n..(slot + 1) * n].copy_from_slice(&y);
-        self.rho_buf[slot] = 1.0 / sy;
-        self.head = (self.head + 1) % self.memory;
-        if self.len < self.memory {
-            self.len += 1;
-        }
-        true
+    pub fn push(&mut self, s: Vec<f64>, y: Vec<f64>) -> Result<bool, crate::history::HistoryError> {
+        self.history.push(&s, &y)
     }
 }
 
@@ -285,24 +144,38 @@ impl LbfgsMemory {
 /// `f: &[f64] -> f64` is the objective; `grad: &[f64] -> Vec<f64>` its gradient.
 /// Returns the minimiser, the objective there, the iteration count, and whether
 /// the gradient infinity-norm fell below `config.gtol`.
-pub fn minimize<F, G>(
+pub fn minimize<F, G>(x0: Vec<f64>, objective: F, grad: G, config: LbfgsConfig) -> LbfgsResult
+where
+    F: FnMut(&[f64]) -> f64,
+    G: FnMut(&[f64]) -> Vec<f64>,
+{
+    minimize_with(x0, objective, grad, config, RelativeCurvature)
+}
+
+/// [`minimize`] with the history's curvature-acceptance policy chosen by
+/// the caller. Crate-internal: the public driver always runs the relative
+/// guard; the policy seam exists so the regression suite can run the
+/// legacy absolute cutoff against the same driver (leto #494).
+pub(super) fn minimize_with<F, G, C>(
     x0: Vec<f64>,
     mut objective: F,
     mut grad: G,
     config: LbfgsConfig,
+    policy: C,
 ) -> LbfgsResult
 where
     F: FnMut(&[f64]) -> f64,
     G: FnMut(&[f64]) -> Vec<f64>,
+    C: CurvaturePolicy<f64>,
 {
     let dimension = x0.len();
     let mut x = x0;
     let mut fx = objective(&x);
     let mut gradient = grad(&x);
 
-    let mut mem = LbfgsMemory::new(config.memory);
+    let mut mem = LbfgsMemory::with_policy(config.memory, policy);
 
-    if inf_norm(&gradient) < config.gtol {
+    if f64::abs_max_slice(&gradient) < config.gtol {
         return LbfgsResult {
             x,
             fx,
@@ -311,19 +184,22 @@ where
         };
     }
 
+    let mut x_new = vec![0.; dimension];
+    let mut dir = vec![0.; dimension];
+    let mut coefficients = vec![0.; mem.history.capacity().min(config.max_iters)];
     for it in 1..=config.max_iters {
-        // ---- two-loop recursion: direction d = -H·g (shared Armijo memory) ----
-        let dir = mem.direction(&gradient);
+        // ---- two-loop recursion: direction d = -H·g (shared history core) ----
+        mem.history
+            .direction_in(&gradient, &mut dir, &mut coefficients);
 
         // ---- Armijo backtracking line search ----
-        let gd = dot(&gradient, &dir); // directional derivative (< 0 for a descent dir)
+        let gd = f64::dot_slice(&gradient, &dir); // directional derivative (< 0 for a descent dir)
         let mut step = if mem.is_empty() {
             // first iteration: scale the steepest-descent step
-            (1.0 / inf_norm(&gradient)).min(1.0)
+            (1.0 / f64::abs_max_slice(&gradient)).min(1.0)
         } else {
             1.0
         };
-        let mut x_new = x.clone();
         let mut fx_new = fx;
         let mut accepted = false;
         for _ in 0..config.max_line_search {
@@ -343,22 +219,26 @@ where
                 x,
                 fx,
                 iterations: it,
-                converged: inf_norm(&gradient) < config.gtol,
+                converged: f64::abs_max_slice(&gradient) < config.gtol,
             };
         }
 
         let g_new = grad(&x_new);
 
         // ---- store correction pair (curvature condition enforced inside) ----
-        let parameter_step: Vec<f64> = (0..dimension).map(|j| x_new[j] - x[j]).collect();
-        let gradient_step: Vec<f64> = (0..dimension).map(|j| g_new[j] - gradient[j]).collect();
-        mem.push(parameter_step, gradient_step);
-
-        x = x_new;
+        // Recycle the direction and outgoing gradient for the correction.
+        for j in 0..dimension {
+            dir[j] = x_new[j] - x[j];
+            gradient[j] = g_new[j] - gradient[j];
+        }
+        mem.history
+            .push(&dir, &gradient)
+            .expect("matching iterate dimensions");
+        std::mem::swap(&mut x, &mut x_new);
         fx = fx_new;
         gradient = g_new;
 
-        if inf_norm(&gradient) < config.gtol {
+        if f64::abs_max_slice(&gradient) < config.gtol {
             return LbfgsResult {
                 x,
                 fx,

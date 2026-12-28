@@ -1,5 +1,106 @@
-use super::solver::dot;
+use super::solver::minimize_with;
 use super::{LbfgsConfig, LbfgsMemory, minimize};
+use crate::history::AbsoluteCurvature;
+
+/// Plain dot product for the reference implementation below (the driver's
+/// own kernels are the substrate's, in the shared history core).
+fn dot(a: &[f64], b: &[f64]) -> f64 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+/// The leto #494 oracle problem: the 50-D diagonal quadratic with
+/// eigenvalues log-spaced from 1 to 1e4, started at the ones vector.
+struct CondQuadratic {
+    eigenvalues: Vec<f64>,
+}
+
+fn cond_1e4_quadratic() -> CondQuadratic {
+    CondQuadratic {
+        eigenvalues: (0..50_u32)
+            .map(|i| 10f64.powf(4.0 * f64::from(i) / 49.0))
+            .collect(),
+    }
+}
+
+impl CondQuadratic {
+    fn value(&self, x: &[f64]) -> f64 {
+        0.5 * x
+            .iter()
+            .zip(self.eigenvalues.iter())
+            .map(|(xi, di)| di * xi * xi)
+            .sum::<f64>()
+    }
+
+    fn gradient(&self, x: &[f64]) -> Vec<f64> {
+        x.iter()
+            .zip(self.eigenvalues.iter())
+            .map(|(xi, di)| di * xi)
+            .collect()
+    }
+
+    fn gradient_inf_norm(&self, x: &[f64]) -> f64 {
+        self.gradient(x)
+            .iter()
+            .map(|g| g.abs())
+            .fold(0.0_f64, f64::max)
+    }
+}
+
+/// leto #494 at the driver level: the default (relative-guard) driver
+/// converges on the cond-1e4 quadratic the founding port stalled on.
+#[test]
+fn minimize_converges_on_the_cond_1e4_quadratic() {
+    let problem = cond_1e4_quadratic();
+    let config = LbfgsConfig {
+        max_iters: 5000,
+        ..LbfgsConfig::default()
+    };
+    let res = minimize(
+        vec![1.0; 50],
+        |x| problem.value(x),
+        |x| problem.gradient(x),
+        config,
+    );
+    assert!(
+        res.converged,
+        "relative guard must converge, ran {} iterations",
+        res.iterations
+    );
+    assert!(
+        problem.gradient_inf_norm(&res.x) < 4e-6,
+        "must pass the old stall point ‖g‖∞ ≈ 4e-6, ended at {}",
+        problem.gradient_inf_norm(&res.x)
+    );
+}
+
+/// The other half of the #494 oracle: the same driver over the legacy
+/// absolute cutoff stalls short of the tolerance, as the founding port
+/// did (‖g‖∞ ≈ 4e-6 after 2000 iterations, most pairs rejected).
+#[test]
+fn minimize_with_the_legacy_absolute_cutoff_stalls_on_the_cond_1e4_quadratic() {
+    let problem = cond_1e4_quadratic();
+    let config = LbfgsConfig {
+        max_iters: 2000,
+        ..LbfgsConfig::default()
+    };
+    let res = minimize_with(
+        vec![1.0; 50],
+        |x| problem.value(x),
+        |x| problem.gradient(x),
+        config,
+        AbsoluteCurvature::legacy(),
+    );
+    // libm powf and reduction order shift the plateau across hosts.
+    assert!(
+        !res.converged,
+        "the absolute cutoff must not reach gtol on this problem"
+    );
+    assert!(
+        problem.gradient_inf_norm(&res.x) > 100.0 * config.gtol,
+        "the #494 plateau must remain over two orders above tolerance, ended at {}",
+        problem.gradient_inf_norm(&res.x)
+    );
+}
 
 /// f(x) = ½ xᵀA x − bᵀx with SPD A → minimiser x* = A⁻¹b.
 #[test]
@@ -10,7 +111,7 @@ fn lbfgs_minimises_spd_quadratic() {
     let f = |x: &[f64]| {
         let ax0 = a[0][0] * x[0] + a[0][1] * x[1];
         let ax1 = a[1][0] * x[0] + a[1][1] * x[1];
-        0.5 * (x[0] * ax0 + x[1] * ax1) - (b[0] * x[0] + b[1] * x[1])
+        f64::midpoint(x[0] * ax0, x[1] * ax1) - (b[0] * x[0] + b[1] * x[1])
     };
     let grad = |x: &[f64]| {
         vec![
@@ -75,9 +176,12 @@ fn ring_evicts_oldest_at_capacity() {
     let mut mem = LbfgsMemory::new(3);
     for k in 1..=7u32 {
         let s = vec![f64::from(k), 0.0];
-        // any `y` with sᵀy > 1e-12; here `y = s` for simplicity.
+        // any `y` with positive relative curvature; here `y = s`.
         let y = s.clone();
-        assert!(mem.push(s, y), "pair {k} should be accepted (curvature ok)");
+        assert!(
+            mem.push(s, y).expect("shape-consistent pair"),
+            "pair {k} should be accepted (curvature ok)"
+        );
     }
     assert_eq!(mem.len(), 3, "ring should saturate at capacity 3");
 }
@@ -158,7 +262,10 @@ fn direction_preserves_two_loop_after_wrap() {
     assert_eq!(s_ref.len(), 2);
     // Push pairs into the ring; let it wrap.
     for (s, y) in &pushed {
-        assert!(mem.push(s.clone(), y.clone()));
+        assert!(
+            mem.push(s.clone(), y.clone())
+                .expect("shape-consistent pair")
+        );
     }
     assert_eq!(mem.len(), 2, "ring should saturate at capacity 2");
     let g = vec![0.3, -0.7];

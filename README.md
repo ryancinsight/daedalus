@@ -18,3 +18,27 @@ The source migration records provenance and deliberate differences in ADR 0001. 
 ## License
 
 MIT OR Apache-2.0.
+
+## Flat joint evaluations
+
+`daedalus::wolfe::minimize` accepts a mutable closure that returns cost and fills
+the gradient in one pass. Set the memory and tolerances in `LbfgsConfig` and
+pass `SearchOptions` to choose bounded Armijo or strict strong Wolfe. The
+latter brackets by expansion and interval subdivision. It never accepts a
+step on sufficient decrease alone. The original `lbfgs` entry point retains
+its own fallback contract.
+
+A zero history setting on this entry point disables all pair updates.
+`Outcome::Stalled` retains the last accepted parameters when the trial
+budget runs out. Treat it as an unconverged result. With relative gradient
+stopping enabled, compare the gradient two-norm divided by the larger of 1
+and the parameter two-norm to the gradient tolerance. The report field
+continues to give the infinity norm. Step and cost stops now report this
+norm at the accepted point.
+
+The bounded driver uses at most five length-n vectors, two length-mn history buffers
+and two length-m vectors. The correction capacity m is capped at the number of
+steps that can affect another direction. A zero iteration budget uses only
+the initial parameters and gradient. The joint evaluator
+owns any problem-specific workspace. Repeated directions use
+`History::direction_in` with the same coefficient buffer.
