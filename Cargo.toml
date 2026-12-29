@@ -4,7 +4,7 @@ resolver = "3"
 
 [package]
 name = "daedalus-optim"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
 authors = ["Ryan Clanton <ryanclanton@outlook.com>"]
@@ -21,8 +21,8 @@ publish = true
 name = "daedalus"
 
 [dependencies]
-eunomia = { version = "0.13.17", default-features = false, features = ["std"] }
-leto-ops = { version = "0.60.0", default-features = false, features = ["std"] }
+eunomia = { version = "0.14.1", default-features = false, features = ["std"] }
+leto-ops = { version = "0.63.0", default-features = false, features = ["std"] }
 thiserror = "2.0"
 
 [lints]
