@@ -2,6 +2,7 @@ name: Rust CI
 on:
   push:
   pull_request:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -46,32 +47,3 @@ jobs:
       - run: cargo package --locked -p daedalus-optim
       - run: rustup target add wasm32-unknown-unknown
       - run: cargo check --locked --target wasm32-unknown-unknown
-  # First publication only. Never expose a registry credential on a PR.
-  bootstrap:
-    if: github.repository == 'ryancinsight/daedalus' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == 'faf981dd854099976194a90165218c132c5c963f'
-    needs: [rust, supply-chain, package]
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    concurrency: daedalus-optim-bootstrap
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Check first-release eligibility
-        id: eligibility
-        run: |
-          set -eu
-          test "$(cargo metadata --format-version=1 --no-deps --locked | jq -r '.packages[] | .name + "@" + .version')" = daedalus-optim@0.1.0 || exit 0
-          status=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' https://index.crates.io/da/ed/daedalus-optim)
-          case "$status" in
-            404) echo "unpublished=true" >> "$GITHUB_OUTPUT" ;;
-            200) echo 'Package already registered' ;;
-            *) exit 1 ;;
-          esac
-      - name: Publish daedalus-optim 0.1.0
-        if: steps.eligibility.outputs.unpublished == 'true'
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: |
-          test -n "$CARGO_REGISTRY_TOKEN" || { echo "::error::First publication needs a crates.io new-crate credential"; exit 1; }
-          cargo publish --locked -p daedalus-optim

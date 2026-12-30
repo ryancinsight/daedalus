@@ -1,0 +1,83 @@
+name: Crates.io Release
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "43 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daedalus-crates-release
+  cancel-in-progress: false
+
+jobs:
+  scope:
+    name: Check whether qualification is needed
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: >-
+      github.repository == 'ryancinsight/daedalus' &&
+      (github.event_name == 'workflow_dispatch' ||
+        (github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'schedule')))
+    outputs:
+      pending: ${{ steps.decision.outputs.pending }}
+      qualify: ${{ steps.decision.outputs.qualify }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ryancinsight/atlas
+          ref: 2a511fe8742604898423ed2e1c823eef88a36542
+          path: policy
+          sparse-checkout: .github/actions/crate-release-identity
+          persist-credentials: false
+      - name: Test read-only preflight
+        env:
+          ATLAS_RELEASE_IDENTITY: ${{ github.workspace }}/policy/.github/actions/crate-release-identity/release_identity.py
+        working-directory: source
+        run: python3 -m unittest discover -s scripts/tests -p test_release_preflight.py
+      - name: Check scope and registry presence
+        id: decision
+        env:
+          ATLAS_RELEASE_IDENTITY: ${{ github.workspace }}/policy/.github/actions/crate-release-identity/release_identity.py
+        working-directory: source
+        run: |
+          set -o pipefail
+          cargo metadata --locked --no-deps --format-version 1 |
+            python3 scripts/release-preflight.py
+
+  qualify:
+    name: Qualify exact revision
+    needs: scope
+    if: needs.scope.outputs.qualify == 'true'
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  # A manual dispatch only runs the existing qualification suite. Publication
+  # follows the shared Atlas main/scheduled planner, SemVer gate and OIDC job.
+  publish-pending:
+    name: Publish pending crate version
+    needs: [scope, qualify]
+    if: >-
+      needs.scope.outputs.pending == 'true' &&
+      needs.qualify.result == 'success' &&
+      github.repository == 'ryancinsight/daedalus' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'schedule')
+    uses: ryancinsight/atlas/.github/workflows/crates-publish-pending.yml@2a511fe8742604898423ed2e1c823eef88a36542
+    permissions:
+      contents: write # create the release tag after publication
+      id-token: write # short-lived Trusted Publishing token
+    with:
+      rust-toolchain: "1.97.0"
+      owner: ryancinsight
+      semver-baseline-source: locked-registry
