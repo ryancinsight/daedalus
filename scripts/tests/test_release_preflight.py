@@ -71,8 +71,9 @@ class PreflightTest(unittest.TestCase):
         self.assertEqual(self.asked, [])
         for ref in ("refs/heads/main", "refs/pull/18/head", "refs/pull/a/merge",
                     "refs/pull/0/merge", "refs/pull/18/nested/merge"):
-            with self.subTest(ref=ref), self.assertRaises(ValueError):
-                self.decide(self.routes(), event="pull_request", ref=ref)
+            with self.subTest(ref=ref):
+                with self.assertRaises(ValueError):
+                    self.decide(self.routes(), event="pull_request", ref=ref)
                 self.assertEqual(self.asked, [])
         with self.assertRaises(ValueError):
             self.decide(self.routes(), event="pull_request", ref="refs/pull/18/merge",
