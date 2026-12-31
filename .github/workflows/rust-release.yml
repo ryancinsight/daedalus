@@ -3,6 +3,7 @@ name: Crates.io Release
 on:
   push:
     branches: [main]
+  pull_request:
   schedule:
     - cron: "43 6 * * *"
   workflow_dispatch:
@@ -22,6 +23,7 @@ jobs:
     if: >-
       github.repository == 'ryancinsight/daedalus' &&
       (github.event_name == 'workflow_dispatch' ||
+        github.event_name == 'pull_request' ||
         (github.ref == 'refs/heads/main' &&
           (github.event_name == 'push' || github.event_name == 'schedule')))
     outputs:
@@ -62,8 +64,9 @@ jobs:
     permissions:
       contents: read
 
-  # A manual dispatch only runs the existing qualification suite. Publication
-  # follows the shared Atlas main/scheduled planner, SemVer gate and OIDC job.
+  # PRs test only the preflight; ordinary Rust CI qualifies the source.
+  # A manual dispatch runs qualification only. Publication follows the shared
+  # Atlas main/scheduled planner, SemVer gate and OIDC job.
   publish-pending:
     name: Publish pending crate version
     needs: [scope, qualify]

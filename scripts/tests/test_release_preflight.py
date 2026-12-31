@@ -65,6 +65,24 @@ class PreflightTest(unittest.TestCase):
                                      ref="refs/heads/feature"), (False, True))
         self.assertEqual(self.asked, [])
 
+    def test_pull_request_is_read_only_and_runs_no_duplicate_suite(self):
+        self.assertEqual(self.decide(self.routes(), event="pull_request",
+                                     ref="refs/pull/18/merge"), (False, False))
+        self.assertEqual(self.asked, [])
+        for ref in ("refs/heads/main", "refs/pull/18/head", "refs/pull/a/merge",
+                    "refs/pull/0/merge", "refs/pull/18/nested/merge"):
+            with self.subTest(ref=ref), self.assertRaises(ValueError):
+                self.decide(self.routes(), event="pull_request", ref=ref)
+                self.assertEqual(self.asked, [])
+        with self.assertRaises(ValueError):
+            self.decide(self.routes(), event="pull_request", ref="refs/pull/18/merge",
+                        repo="other/daedalus")
+        self.assertEqual(self.asked, [])
+        with self.assertRaises(ValueError):
+            self.decide(self.routes(), event="pull_request", ref="refs/pull/18/merge",
+                        data=metadata(name="other"))
+        self.assertEqual(self.asked, [])
+
     def test_wrong_scope_rejected_before_registry(self):
         cases = [
             dict(repo="other/daedalus"), dict(ref="refs/heads/feature"), dict(event="pull_request"),

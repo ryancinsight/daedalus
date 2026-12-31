@@ -2,6 +2,7 @@
 import importlib.util
 import os
 from pathlib import Path
+import re
 import sys
 
 NAME = "daedalus-optim"
@@ -55,10 +56,12 @@ def registry_pending(version, policy, fetch=None):
 
 
 def admission(metadata, event, ref, repository, policy, fetch=None):
-    if repository != REPOSITORY or event not in {"push", "schedule", "workflow_dispatch"}:
+    if repository != REPOSITORY or event not in {"push", "schedule", "workflow_dispatch", "pull_request"}:
         raise ValueError("unexpected release source or event")
-    if event != "workflow_dispatch" and ref != "refs/heads/main":
+    if event in {"push", "schedule"} and ref != "refs/heads/main":
         raise ValueError("automatic qualification is limited to main")
+    if event == "pull_request" and not re.fullmatch(r"refs/pull/[1-9][0-9]*/merge", ref):
+        raise ValueError("expected a pull request merge ref")
     packages = metadata["packages"]
     if len(packages) != 1:
         raise ValueError("expected a single Daedalus workspace package")
@@ -69,6 +72,8 @@ def admission(metadata, event, ref, repository, policy, fetch=None):
     version = package["version"]
     if not isinstance(version, str) or not policy.VERSION.fullmatch(version):
         raise ValueError("invalid Cargo package version")
+    if event == "pull_request":
+        return False, False  # preflight tests only; ordinary Rust CI qualifies the PR
     if event == "workflow_dispatch":
         return False, True  # manual dispatch verifies without consulting or publishing to registry
     pending = registry_pending(version, policy, fetch)
