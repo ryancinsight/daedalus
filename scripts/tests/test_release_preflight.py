@@ -83,6 +83,14 @@ class PreflightTest(unittest.TestCase):
                         data=metadata(name="other"))
         self.assertEqual(self.asked, [])
 
+    def test_workflow_concurrency_isolates_read_only_runs(self):
+        workflow = (PREFLIGHT.parents[1] / ".github/workflows/rust-release.yml").read_text()
+        group = next(line.strip() for line in workflow.splitlines() if line.startswith("  group: "))
+        self.assertIn("github.event_name == 'pull_request' && format('daedalus-preflight-pr-{0}', github.event.pull_request.number)", group)
+        self.assertIn("github.event_name == 'workflow_dispatch' && format('daedalus-qualify-{0}', github.run_id)", group)
+        self.assertTrue(group.endswith("|| 'daedalus-crates-release' }}"))
+        self.assertIn("cancel-in-progress: false", workflow)
+
     def test_wrong_scope_rejected_before_registry(self):
         cases = [
             dict(repo="other/daedalus"), dict(ref="refs/heads/feature"), dict(event="pull_request"),

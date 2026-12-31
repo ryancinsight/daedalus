@@ -11,8 +11,10 @@ on:
 permissions:
   contents: read
 
+# Different PRs and qualification-only manual runs must not evict pending
+# automatic release runs (GitHub retains just one pending run per group).
 concurrency:
-  group: daedalus-crates-release
+  group: ${{ github.event_name == 'pull_request' && format('daedalus-preflight-pr-{0}', github.event.pull_request.number) || github.event_name == 'workflow_dispatch' && format('daedalus-qualify-{0}', github.run_id) || 'daedalus-crates-release' }}
   cancel-in-progress: false
 
 jobs:
